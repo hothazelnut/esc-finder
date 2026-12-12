@@ -26,11 +26,26 @@ HEADERS = {
     "Accept-Language": "en-US,en;q=0.9",
 }
 
-DATE_RANGE_RE = re.compile(
-    r"From\s+(\d{2}/\d{2}/\d{4})\s+to\s+(\d{2}/\d{2}/\d{4})", re.IGNORECASE
-)
+DATE_PAIR_RE = re.compile(r"(\d{2}/\d{2}/\d{4}).*?(\d{2}/\d{2}/\d{4})")
+WEEKS_RE = re.compile(r"total\s+of\s+(\d+)\s+week", re.IGNORECASE)
 DEADLINE_RE = re.compile(r"(\d{2}/\d{2}/\d{4})")
 OPPORTUNITY_HREF_RE = re.compile(r"/solidarity/(?:opportunity|placement)/(\d+)_en")
+
+SECTION_HEADERS = {
+    "description": "description",
+    "accommodation, food and transport arrangements": "accommodation",
+    "training during the activity": "training",
+    "participant profile": "profile",
+    "activity dates": "dates",
+    "activity location": "location",
+    "activity type": "activity_type",
+    "looking for participants from": "accepted_countries",
+    "activity topics": "topics",
+    "deadline for applications": "deadline",
+    "project code": "project_code",
+    "related links": "related_links",
+    "want to give your feedback about this page?": "stop",
+}
 
 
 def parse_eu_date(date_str: str) -> datetime | None:
@@ -48,26 +63,24 @@ def make_basic_summary(text: str, max_chars: int = 280) -> str:
     return cutoff.rstrip(".,;:") + "..."
 
 
-def extract_section_text(soup: BeautifulSoup, heading_keywords: list[str]) -> str:
-    for tag in soup.find_all(["h2", "h3", "h4", "h5", "dt", "strong", "label", "div", "span"]):
-        if tag.name in ("div", "span") and len(tag.get_text(" ", strip=True)) > 60:
+def parse_sections_from_text(soup: BeautifulSoup) -> dict[str, list[str]]:
+    """Split rendered page text into sections by known European Youth Portal headings."""
+    lines = [line.strip() for line in soup.get_text("\n").splitlines() if line.strip()]
+    sections: dict[str, list[str]] = {}
+    current: str | None = None
+
+    for line in lines:
+        key = SECTION_HEADERS.get(line.lower())
+        if key == "stop":
+            break
+        if key is not None:
+            current = key
+            sections.setdefault(current, [])
             continue
-        label = tag.get_text(" ", strip=True).lower()
-        if any(kw == label or kw in label for kw in heading_keywords):
-            nxt = tag.find_next_sibling()
-            if nxt:
-                text = nxt.get_text(" ", strip=True)
-                if text and text.lower() != label:
-                    return text
-            parent = tag.parent
-            if parent:
-                for child in parent.find_all(["p", "div", "dd", "ul"], recursive=False):
-                    if child is tag:
-                        continue
-                    text = child.get_text(", ", strip=True)
-                    if text and text.lower() != label:
-                        return text
-    return ""
+        if current is not None:
+            sections[current].append(line)
+
+    return sections
 
 
 def discover_urls_with_playwright(page: Page, max_clicks: int = 130) -> list[str]:
@@ -87,7 +100,6 @@ def discover_urls_with_playwright(page: Page, max_clicks: int = 130) -> list[str
     print(f"Opening {LISTING_URL} in headless browser...")
     page.goto(LISTING_URL, wait_until="networkidle", timeout=60000)
 
-    # Dismiss cookie banner if shown
     for btn_text in ["Accept only essential cookies", "Accept all cookies"]:
         try:
             btn = page.get_by_role("button", name=btn_text)
@@ -98,7 +110,6 @@ def discover_urls_with_playwright(page: Page, max_clicks: int = 130) -> list[str
         except Exception:
             pass
 
-    # Wait for first batch of opportunity links
     try:
         page.wait_for_selector(
             'a[href*="/solidarity/opportunity/"], a[href*="/solidarity/placement/"]',
@@ -139,30 +150,40 @@ def discover_urls_with_playwright(page: Page, max_clicks: int = 130) -> list[str
     return urls
 
 
-def parse_html_to_record(html: str, url: str) -> dict[str, Any]:
+def parse_html_to_record(html: str, url: str) -> dict[str, Any] | None:
     soup = BeautifulSoup(html, "html.parser")
-    full_text = soup.get_text("\n", strip=True)
+    h1 = soup.find("h1")
+    title = h1.get_text(" ", strip=True) if h1 else ""
+    if not title or "server inaccessibility" in title.lower():
+        return None
 
     id_match = OPPORTUNITY_HREF_RE.search(url)
     opp_id = id_match.group(1) if id_match else url
 
-    h1 = soup.find("h1")
-    title = h1.get_text(" ", strip=True) if h1 else f"Opportunity {opp_id}"
+    sections = parse_sections_from_text(soup)
 
-    dates_text = extract_section_text(soup, ["activity dates"]) or full_text
-    date_match = DATE_RANGE_RE.search(dates_text)
+    # Dates & duration (handles both "From X to Y" and "A total of N week(s) during the period X to Y")
+    dates_text = " ".join(sections.get("dates", []))
     start_iso = ""
     end_iso = ""
     duration_days: int | None = None
+
+    weeks_match = WEEKS_RE.search(dates_text)
+    if weeks_match:
+        duration_days = int(weeks_match.group(1)) * 7
+
+    date_match = DATE_PAIR_RE.search(dates_text)
     if date_match:
         start_dt = parse_eu_date(date_match.group(1))
         end_dt = parse_eu_date(date_match.group(2))
         if start_dt and end_dt:
             start_iso = start_dt.strftime("%Y-%m-%d")
             end_iso = end_dt.strftime("%Y-%m-%d")
-            duration_days = max(1, (end_dt - start_dt).days + 1)
+            if duration_days is None:
+                duration_days = max(1, (end_dt - start_dt).days + 1)
 
-    activity_type_raw = extract_section_text(soup, ["activity type"])
+    # Activity type
+    activity_type_raw = " ".join(sections.get("activity_type", []))
     if "team" in activity_type_raw.lower():
         activity_type = "Volunteering teams"
     elif "individual" in activity_type_raw.lower():
@@ -170,33 +191,39 @@ def parse_html_to_record(html: str, url: str) -> dict[str, Any]:
     else:
         activity_type = activity_type_raw or "Volunteering"
 
-    if activity_type == "Volunteering teams" or (duration_days is not None and duration_days <= 60):
+    # Short-term is 2 weeks to 2 months (<= 62 days inclusive) or Volunteering teams
+    if activity_type == "Volunteering teams" or (duration_days is not None and duration_days <= 62):
         term = "short-term"
     elif duration_days is not None:
         term = "long-term"
     else:
         term = "unknown"
 
-    location = extract_section_text(soup, ["activity location"])
+    # Location & host country
+    location = ", ".join(sections.get("location", [])).strip()
     host_country = location.split(",")[-1].strip() if "," in location else location
 
-    countries_raw = extract_section_text(soup, ["looking for participants from"])
+    # Accepted applicant countries
+    countries_raw = ", ".join(sections.get("accepted_countries", []))
     accepted_countries = [
         c.strip() for c in countries_raw.split(",") if c.strip()
     ]
 
-    topics_raw = extract_section_text(soup, ["activity topics"])
-    topics = [t.strip() for t in re.split(r"[\n,;]+", topics_raw) if t.strip()]
+    # Topics
+    topics = [t.strip() for t in sections.get("topics", []) if t.strip()][:6]
 
-    deadline_raw = extract_section_text(soup, ["deadline for applications"]) or full_text
-    deadline_match = DEADLINE_RE.search(deadline_raw)
+    # Application deadline
+    deadline_text = " ".join(sections.get("deadline", []))
     deadline_iso = ""
-    if deadline_match:
-        dl_dt = parse_eu_date(deadline_match.group(1))
-        if dl_dt:
-            deadline_iso = dl_dt.strftime("%Y-%m-%d")
+    if "no application deadline" not in deadline_text.lower():
+        dl_match = DEADLINE_RE.search(deadline_text)
+        if dl_match:
+            dl_dt = parse_eu_date(dl_match.group(1))
+            if dl_dt:
+                deadline_iso = dl_dt.strftime("%Y-%m-%d")
 
-    description = extract_section_text(soup, ["description"])
+    # Basic summary
+    description = " ".join(sections.get("description", []))
     summary = make_basic_summary(description) if description else "See official page for details."
 
     return {
@@ -211,7 +238,7 @@ def parse_html_to_record(html: str, url: str) -> dict[str, Any]:
         "duration_days": duration_days,
         "deadline": deadline_iso,
         "accepted_countries": accepted_countries,
-        "topics": topics[:6],
+        "topics": topics,
         "summary": summary,
         "url": url,
     }
@@ -220,21 +247,28 @@ def parse_html_to_record(html: str, url: str) -> dict[str, Any]:
 def fetch_opportunity_detail(
     session: requests.Session, page: Page, url: str
 ) -> dict[str, Any] | None:
-    # Try fast static HTTP first
     try:
         resp = session.get(url, headers=HEADERS, timeout=20)
         if resp.status_code == 200 and "activity dates" in resp.text.lower():
-            return parse_html_to_record(resp.text, url)
+            record = parse_html_to_record(resp.text, url)
+            if record:
+                return record
     except requests.RequestException:
         pass
 
-    # Fallback to Playwright if detail page is JS-rendered
     try:
         page.goto(url, wait_until="networkidle", timeout=30000)
         return parse_html_to_record(page.content(), url)
     except Exception as exc:
         print(f"  ! Failed to load {url}: {exc}")
         return None
+
+
+def is_complete_cached(item: dict[str, Any]) -> bool:
+    title = str(item.get("title", "")).lower()
+    if not title or "server inaccessibility" in title:
+        return False
+    return item.get("host_country") not in (None, "", "Unknown")
 
 
 def main() -> None:
@@ -250,7 +284,7 @@ def main() -> None:
         try:
             old_data = json.loads(args.output.read_text(encoding="utf-8"))
             for item in old_data.get("projects", []):
-                if "id" in item:
+                if "id" in item and is_complete_cached(item):
                     cached[str(item["id"])] = item
         except (json.JSONDecodeError, OSError):
             pass
