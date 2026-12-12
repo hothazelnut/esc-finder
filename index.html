@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ESC Short-Term Volunteering Finder</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
+  <!-- Header -->
+  <header class="bg-[#0f2b5b] text-white border-b border-blue-900/60">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div>
+        <div class="flex items-center gap-2 text-amber-300 text-xs font-semibold uppercase tracking-wider">
+          <span>European Solidarity Corps</span>
+          <span class="opacity-50">&bull;</span>
+          <span id="dataset-badge">Sample Data (youth.europa.eu)</span>
+        </div>
+        <h1 class="text-xl sm:text-2xl font-bold tracking-tight mt-0.5">
+          ESC Volunteering Filter
+        </h1>
+        <p class="text-blue-100/85 text-sm mt-1">
+          Filter by short-term vs. long-term, accepted applicant country, and host country.
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <label
+          for="json-upload"
+          class="cursor-pointer inline-flex items-center gap-2 bg-amber-400 hover:bg-amber-300 text-slate-950 font-semibold text-sm px-3.5 py-2 rounded-lg transition shadow-sm"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5-5m0 0l5 5m-5-5v12" />
+          </svg>
+          <span>Load projects.json</span>
+          <input id="json-upload" type="file" accept=".json,application/json" class="sr-only" />
+        </label>
+        <button
+          id="btn-reset-sample"
+          type="button"
+          class="hidden text-xs font-medium bg-white/10 hover:bg-white/20 text-white px-3 py-2 rounded-lg transition"
+        >
+          Reset Sample
+        </button>
+        <button
+          id="btn-saved-toggle"
+          type="button"
+          class="inline-flex items-center gap-1.5 text-sm font-medium bg-white/10 hover:bg-white/20 text-white px-3.5 py-2 rounded-lg transition border border-white/15"
+        >
+          <span>Saved</span>
+          <span id="saved-count" class="bg-blue-500 text-white text-xs font-semibold px-1.5 py-0.5 rounded-full">0</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 flex-1">
+    <!-- Filter Panel -->
+    <section aria-label="Filters" class="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 sm:p-5 mb-6">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+        <div class="inline-flex bg-slate-100 p-1 rounded-xl self-start" role="group" aria-label="Duration filter">
+          <button type="button" data-term="all" class="term-btn px-3.5 py-1.5 rounded-lg text-sm font-medium transition">
+            All
+          </button>
+          <button type="button" data-term="short-term" class="term-btn px-3.5 py-1.5 rounded-lg text-sm font-medium transition">
+            Short-term (&le; 2 mo)
+          </button>
+          <button type="button" data-term="long-term" class="term-btn px-3.5 py-1.5 rounded-lg text-sm font-medium transition">
+            Long-term (&gt; 2 mo)
+          </button>
+        </div>
+
+        <div class="relative flex-1 md:max-w-sm">
+          <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z" />
+          </svg>
+          <input
+            id="search-input"
+            type="search"
+            placeholder="Search title, city, topic, summary..."
+            class="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white transition"
+          />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-4">
+        <div>
+          <label for="applicant-country" class="block text-xs font-semibold text-slate-600 uppercase tracking-wide mb-1">
+            Your Country (Applicant)
+          </label>
+          <select
+            id="applicant-country"
+            class="w-full text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-600"
+          >
+            <option value="">Any applicant country</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="host-country" class="block text-xs font-semibold text-slate-600 uppercase tracking-wide mb-1">
+            Host Country
+          </label>
+          <select
+            id="host-country"
+            class="w-full text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-600"
+          >
+            <option value="">Any host country</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="activity-type" class="block text-xs font-semibold text-slate-600 uppercase tracking-wide mb-1">
+            Activity Type
+          </label>
+          <select
+            id="activity-type"
+            class="w-full text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-600"
+          >
+            <option value="">All types</option>
+            <option value="Individual volunteering">Individual volunteering</option>
+            <option value="Volunteering teams">Volunteering teams</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="sort-by" class="block text-xs font-semibold text-slate-600 uppercase tracking-wide mb-1">
+            Sort By
+          </label>
+          <select
+            id="sort-by"
+            class="w-full text-sm bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-600"
+          >
+            <option value="duration-asc">Shortest duration first</option>
+            <option value="deadline-asc">Soonest deadline</option>
+            <option value="start-asc">Earliest start date</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 mt-4 pt-3 border-t border-slate-100 text-xs text-slate-500">
+        <div id="results-summary" class="font-medium text-slate-700"></div>
+        <button
+          id="btn-clear-filters"
+          type="button"
+          class="text-blue-700 hover:text-blue-900 font-semibold transition"
+        >
+          Clear all filters
+        </button>
+      </div>
+    </section>
+
+    <div id="sample-banner" class="bg-blue-50 border border-blue-200/80 text-blue-900 rounded-xl px-4 py-3 mb-5 text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <p>
+        <span class="font-semibold">Demo mode:</span> Loaded with 4 real listings from <span class="font-medium">youth.europa.eu</span>. Run <code class="bg-blue-100 px-1.5 py-0.5 rounded text-xs font-mono">esc_scraper.py</code> and click <span class="font-semibold">Load projects.json</span> to filter all live opportunities.
+      </p>
+    </div>
+
+    <section id="projects-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4" aria-live="polite"></section>
+
+    <div id="empty-state" class="hidden bg-white border border-slate-200 rounded-2xl p-10 text-center">
+      <p class="text-slate-900 font-semibold text-base">No matching projects found</p>
+      <p class="text-slate-500 text-sm mt-1">Try broadening your applicant country, duration, or search terms.</p>
+      <button
+        id="btn-empty-reset"
+        type="button"
+        class="mt-4 inline-flex items-center px-4 py-2 rounded-lg bg-[#0f2b5b] hover:bg-blue-900 text-white text-sm font-medium transition"
+      >
+        Reset filters
+      </button>
+    </div>
+  </main>
+
+  <div
+    id="toast"
+    role="status"
+    aria-live="polite"
+    class="fixed bottom-4 right-4 z-50 hidden bg-slate-900 text-white text-sm px-4 py-2.5 rounded-xl shadow-lg max-w-sm"
+  ></div>
+
+  <footer class="max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 text-xs text-slate-500 border-t border-slate-200/70 mt-8">
+    Data schema matches <code class="font-mono">esc_scraper.py</code> output. Always verify final eligibility and deadlines on <a href="https://youth.europa.eu/go-abroad/volunteering/opportunities_en" target="_blank" rel="noopener noreferrer" class="text-blue-700 underline hover:text-blue-900">youth.europa.eu</a>.
+  </footer>
+
+  <script>
+    const SAMPLE_PROJECTS = [
+      {
+        id: "52564",
+        title: "Short-Term Volunteering Opportunity (SORGED)",
+        host_country: "Türkiye",
+        location: "Sorgun, Yozgat, Türkiye",
+        activity_type: "Individual volunteering",
+        term: "short-term",
+        start_date: "2026-07-01",
+        end_date: "2026-08-30",
+        duration_days: 61,
+        deadline: "2026-06-17",
+        accepted_countries: [
+          "Albania", "Austria", "Azerbaijan", "Belgium", "Bosnia and Herzegovina",
+          "Bulgaria", "Croatia", "Czechia", "Denmark", "Estonia", "Finland",
+          "France", "Georgia", "Germany", "Greece", "Hungary", "Iceland",
+          "Ireland", "Italy", "Kosovo", "Latvia", "Liechtenstein", "Lithuania",
+          "Luxembourg", "Malta", "Moldova", "Montenegro", "Netherlands",
+          "North Macedonia", "Norway", "Poland", "Portugal", "Romania", "Serbia",
+          "Slovakia", "Slovenia", "Spain", "Sweden", "Ukraine"
+        ],
+        topics: ["Physical education and sport", "Creativity and culture", "Environment and natural protection", "Health and wellbeing", "Disaster Preparedness"],
+        summary: "2-month volunteering project in Sorgun covering sports, arts, education, environment, healthy lifestyles, and disaster awareness. Shared apartment accommodation provided plus €6/day pocket money and €6/day food allowance.",
+        url: "https://youth.europa.eu/solidarity/opportunity/52564_en"
+      },
+      {
+        id: "sample-pl-teachers",
+        title: "Teachers of Tomorrow 2027",
+        host_country: "Poland",
+        location: "Napachanie, Poland",
+        activity_type: "Individual volunteering",
+        term: "long-term",
+        start_date: "2027-03-01",
+        end_date: "2027-08-30",
+        duration_days: 183,
+        deadline: "2027-02-16",
+        accepted_countries: [],
+        topics: ["Education and training"],
+        summary: "6-month European Solidarity Corps volunteering opportunity in Napachanie, Poland. Run esc_scraper.py to fetch the full accepted-country list and description from its detail page.",
+        url: "https://youth.europa.eu/go-abroad/volunteering/opportunities_en"
+      },
+      {
+        id: "sample-it-monte-barro",
+        title: "Eco-Volunteering in Italy: Education, Nature & Sustainable Living at the Hostel Monte Barro",
+        host_country: "Italy",
+        location: "Galbiate, Italy",
+        activity_type: "Individual volunteering",
+        term: "long-term",
+        start_date: "2027-01-08",
+        end_date: "2027-07-31",
+        duration_days: 205,
+        deadline: "2026-12-16",
+        accepted_countries: [],
+        topics: ["Environment and natural protection", "Education and training"],
+        summary: "Long-term eco-volunteering placement focused on education, nature, and sustainable living at Hostel Monte Barro in Galbiate, Italy.",
+        url: "https://youth.europa.eu/go-abroad/volunteering/opportunities_en"
+      },
+      {
+        id: "sample-pl-sci",
+        title: "Peace Educator at Stowarzyszenie Jeden Świat - SCI Poland 2027_2028",
+        host_country: "Poland",
+        location: "Poznań, Poland",
+        activity_type: "Individual volunteering",
+        term: "long-term",
+        start_date: "2027-03-01",
+        end_date: "2028-02-28",
+        duration_days: 365,
+        deadline: "2027-02-01",
+        accepted_countries: [],
+        topics: ["Community and inclusion", "Education and training"],
+        summary: "12-month volunteering placement as a Peace Educator with Stowarzyszenie Jeden Świat (SCI Poland) in Poznań.",
+        url: "https://youth.europa.eu/go-abroad/volunteering/opportunities_en"
+      }
+    ];
+
+    const state = {
+      projects: [...SAMPLE_PROJECTS],
+      isCustomDataset: false,
+      term: "all",
+      applicantCountry: "",
+      hostCountry: "",
+      activityType: "",
+      search: "",
+      sortBy: "duration-asc",
+      savedOnly: false,
+      savedIds: new Set(),
+      expandedCountries: new Set()
+    };
+
+    try {
+      const stored = JSON.parse(localStorage.getItem("esc_saved_ids") || "[]");
+      if (Array.isArray(stored)) {
+        state.savedIds = new Set(stored.map(String));
+      }
+    } catch (_) {}
+
+    function persistSaved() {
+      try {
+        localStorage.setItem("esc_saved_ids", JSON.stringify([...state.savedIds]));
+      } catch (_) {}
+    }
+
+    let toastTimer = null;
+    function showToast(message) {
+      const el = document.getElementById("toast");
+      el.textContent = message;
+      el.classList.remove("hidden");
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.classList.add("hidden");
+      }, 3200);
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function formatDate(iso) {
+      if (!iso) return "TBA";
+      const parts = iso.split("-");
+      if (parts.length !== 3) return iso;
+      return `${parts[2]}/${parts[1]}/${parts[0]}`;
+    }
+
+    function populateDropdowns() {
+      const applicantSelect = document.getElementById("applicant-country");
+      const hostSelect = document.getElementById("host-country");
+
+      const applicantSet = new Set();
+      const hostSet = new Set();
+
+      state.projects.forEach((p) => {
+        if (p.host_country) hostSet.add(p.host_country);
+        if (Array.isArray(p.accepted_countries)) {
+          p.accepted_countries.forEach((c) => applicantSet.add(c));
+        }
+      });
+
+      const prevApplicant = state.applicantCountry;
+      const prevHost = state.hostCountry;
+
+      applicantSelect.innerHTML = '<option value="">Any applicant country</option>';
+      [...applicantSet].sort((a, b) => a.localeCompare(b)).forEach((c) => {
+        const opt = document.createElement("option");
+        opt.value = c;
+        opt.textContent = c;
+        applicantSelect.appendChild(opt);
+      });
+      if (applicantSet.has(prevApplicant)) {
+        applicantSelect.value = prevApplicant;
+      } else {
+        state.applicantCountry = "";
+      }
+
+      hostSelect.innerHTML = '<option value="">Any host country</option>';
+      [...hostSet].sort((a, b) => a.localeCompare(b)).forEach((c) => {
+        const opt = document.createElement("option");
+        opt.value = c;
+        opt.textContent = c;
+        hostSelect.appendChild(opt);
+      });
+      if (hostSet.has(prevHost)) {
+        hostSelect.value = prevHost;
+      } else {
+        state.hostCountry = "";
+      }
+    }
+
+    function updateTermButtons() {
+      document.querySelectorAll(".term-btn").forEach((btn) => {
+        const active = btn.dataset.term === state.term;
+        btn.className = active
+          ? "term-btn px-3.5 py-1.5 rounded-lg text-sm font-semibold bg-white text-[#0f2b5b] shadow-sm transition"
+          : "term-btn px-3.5 py-1.5 rounded-lg text-sm font-medium text-slate-600 hover:text-slate-900 transition";
+      });
+    }
+
+    function updateSavedButton() {
+      document.getElementById("saved-count").textContent = String(state.savedIds.size);
+      const btn = document.getElementById("btn-saved-toggle");
+      if (state.savedOnly) {
+        btn.classList.add("bg-white", "text-[#0f2b5b]");
+        btn.classList.remove("bg-white/10", "text-white");
+      } else {
+        btn.classList.remove("bg-white", "text-[#0f2b5b]");
+        btn.classList.add("bg-white/10", "text-white");
+      }
+    }
+
+    function getFilteredProjects() {
+      const q = state.search.trim().toLowerCase();
+
+      const filtered = state.projects.filter((p) => {
+        if (state.savedOnly && !state.savedIds.has(String(p.id))) return false;
+        if (state.term !== "all" && p.term !== state.term) return false;
+        if (state.hostCountry && p.host_country !== state.hostCountry) return false;
+        if (state.activityType && p.activity_type !== state.activityType) return false;
+        if (state.applicantCountry) {
+          const accepted = Array.isArray(p.accepted_countries) ? p.accepted_countries : [];
+          if (!accepted.includes(state.applicantCountry)) return false;
+        }
+        if (q) {
+          const haystack = [
+            p.title,
+            p.location,
+            p.host_country,
+            p.summary,
+            ...(Array.isArray(p.topics) ? p.topics : [])
+          ]
+            .join(" ")
+            .toLowerCase();
+          if (!haystack.includes(q)) return false;
+        }
+        return true;
+      });
+
+      filtered.sort((a, b) => {
+        if (state.sortBy === "duration-asc") {
+          return (a.duration_days ?? 9999) - (b.duration_days ?? 9999);
+        }
+        if (state.sortBy === "deadline-asc") {
+          return (a.deadline || "9999-12-31").localeCompare(b.deadline || "9999-12-31");
+        }
+        if (state.sortBy === "start-asc") {
+          return (a.start_date || "9999-12-31").localeCompare(b.start_date || "9999-12-31");
+        }
+        return 0;
+      });
+
+      return filtered;
+    }
+
+    function render() {
+      updateTermButtons();
+      updateSavedButton();
+
+      const list = getFilteredProjects();
+      const grid = document.getElementById("projects-grid");
+      const empty = document.getElementById("empty-state");
+      const summary = document.getElementById("results-summary");
+
+      const shortCount = list.filter((p) => p.term === "short-term").length;
+      summary.textContent = `Showing ${list.length} of ${state.projects.length} projects (${shortCount} short-term)`;
+
+      if (list.length === 0) {
+        grid.innerHTML = "";
+        empty.classList.remove("hidden");
+        return;
+      }
+
+      empty.classList.add("hidden");
+
+      grid.innerHTML = list
+        .map((p) => {
+          const idStr = String(p.id);
+          const isSaved = state.savedIds.has(idStr);
+          const isShort = p.term === "short-term";
+          const termBadgeClass = isShort
+            ? "bg-amber-100 text-amber-900 border-amber-200"
+            : "bg-slate-100 text-slate-700 border-slate-200";
+          const termLabel = isShort ? "Short-term" : p.term === "long-term" ? "Long-term" : "Check dates";
+          const daysText = p.duration_days ? `${p.duration_days} days` : "Duration N/A";
+
+          const countries = Array.isArray(p.accepted_countries) ? p.accepted_countries : [];
+          const expanded = state.expandedCountries.has(idStr);
+          const visibleCountries = expanded ? countries : countries.slice(0, 6);
+          const remaining = countries.length - visibleCountries.length;
+
+          let countriesHtml = "";
+          if (countries.length === 0) {
+            countriesHtml = `<span class="text-xs text-slate-400 italic">Not indexed in sample — check portal or run esc_scraper.py</span>`;
+          } else {
+            const pills = visibleCountries
+              .map((c) => {
+                const highlight = c === state.applicantCountry;
+                const cls = highlight
+                  ? "bg-emerald-100 text-emerald-900 border-emerald-300 font-semibold"
+                  : "bg-slate-50 text-slate-600 border-slate-200";
+                return `<span class="inline-block text-xs px-2 py-0.5 rounded-md border ${cls}">${escapeHtml(c)}</span>`;
+              })
+              .join(" ");
+            const toggleBtn =
+              countries.length > 6
+                ? `<button type="button" data-expand-id="${escapeHtml(idStr)}" class="expand-countries-btn text-xs font-semibold text-blue-700 hover:text-blue-900 ml-1">${
+                    expanded ? "Show less" : `+${remaining} more`
+                  }</button>`
+                : "";
+            countriesHtml = `<div class="flex flex-wrap items-center gap-1 mt-1">${pills}${toggleBtn}</div>`;
+          }
+
+          return `
+            <article class="bg-white rounded-2xl border border-slate-200/90 shadow-sm hover:shadow-md transition p-5 flex flex-col justify-between gap-4">
+              <div>
+                <div class="flex items-start justify-between gap-3">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${termBadgeClass}">
+                      ${escapeHtml(termLabel)} &middot; ${escapeHtml(daysText)}
+                    </span>
+                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-800 border border-blue-100">
+                      ${escapeHtml(p.activity_type || "Volunteering")}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    data-save-id="${escapeHtml(idStr)}"
+                    aria-label="${isSaved ? "Remove from saved" : "Save project"}"
+                    class="save-btn shrink-0 p-1.5 rounded-lg border transition ${
+                      isSaved
+                        ? "bg-amber-50 border-amber-300 text-amber-600"
+                        : "bg-white border-slate-200 text-slate-400 hover:text-slate-700"
+                    }"
+                  >
+                    <svg class="w-4 h-4" fill="${isSaved ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
+                    </svg>
+                  </button>
+                </div>
+
+                <h2 class="text-base font-bold text-slate-900 mt-3 leading-snug">
+                  ${escapeHtml(p.title)}
+                </h2>
+
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 mt-2">
+                  <span class="font-medium text-slate-800">Host: ${escapeHtml(p.location || p.host_country)}</span>
+                  <span>Dates: ${escapeHtml(formatDate(p.start_date))} &rarr; ${escapeHtml(formatDate(p.end_date))}</span>
+                  <span class="text-rose-700 font-medium">Apply by: ${escapeHtml(formatDate(p.deadline))}</span>
+                </div>
+
+                <p class="text-sm text-slate-600 mt-3 leading-relaxed">
+                  ${escapeHtml(p.summary)}
+                </p>
+
+                <div class="mt-3.5 pt-3 border-t border-slate-100">
+                  <div class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    Accepted applicant countries (${countries.length || "see portal"})
+                  </div>
+                  ${countriesHtml}
+                </div>
+              </div>
+
+              <div class="flex items-center justify-between pt-2 border-t border-slate-100">
+                <span class="text-xs text-slate-400 font-mono">ID: ${escapeHtml(idStr)}</span>
+                <a
+                  href="${escapeHtml(p.url || "https://youth.europa.eu/go-abroad/volunteering/opportunities_en")}"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="inline-flex items-center gap-1 text-sm font-semibold text-blue-700 hover:text-blue-900 transition"
+                >
+                  <span>View on youth.europa.eu</span>
+                  <span aria-hidden="true">&nearr;</span>
+                </a>
+              </div>
+            </article>
+          `;
+        })
+        .join("");
+    }
+
+    function clearAllFilters() {
+      state.term = "all";
