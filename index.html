@@ -553,6 +553,151 @@
         })
         .join("");
     }
-
-    function clearAllFilters() {
+function clearAllFilters() {
       state.term = "all";
+      state.applicantCountry = "";
+      state.hostCountry = "";
+      state.activityType = "";
+      state.search = "";
+      state.savedOnly = false;
+      document.getElementById("applicant-country").value = "";
+      document.getElementById("host-country").value = "";
+      document.getElementById("activity-type").value = "";
+      document.getElementById("search-input").value = "";
+      render();
+    }
+
+    document.querySelectorAll(".term-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.term = btn.dataset.term;
+        render();
+      });
+    });
+
+    document.getElementById("applicant-country").addEventListener("change", (e) => {
+      state.applicantCountry = e.target.value;
+      render();
+    });
+
+    document.getElementById("host-country").addEventListener("change", (e) => {
+      state.hostCountry = e.target.value;
+      render();
+    });
+
+    document.getElementById("activity-type").addEventListener("change", (e) => {
+      state.activityType = e.target.value;
+      render();
+    });
+
+    document.getElementById("sort-by").addEventListener("change", (e) => {
+      state.sortBy = e.target.value;
+      render();
+    });
+
+    document.getElementById("search-input").addEventListener("input", (e) => {
+      state.search = e.target.value;
+      render();
+    });
+
+    document.getElementById("btn-clear-filters").addEventListener("click", clearAllFilters);
+    document.getElementById("btn-empty-reset").addEventListener("click", clearAllFilters);
+
+    document.getElementById("btn-saved-toggle").addEventListener("click", () => {
+      state.savedOnly = !state.savedOnly;
+      render();
+    });
+
+    document.getElementById("projects-grid").addEventListener("click", (e) => {
+      const saveBtn = e.target.closest(".save-btn");
+      if (saveBtn) {
+        const id = saveBtn.dataset.saveId;
+        if (state.savedIds.has(id)) {
+          state.savedIds.delete(id);
+          showToast("Removed from saved projects");
+        } else {
+          state.savedIds.add(id);
+          showToast("Saved project to shortlist");
+        }
+        persistSaved();
+        render();
+        return;
+      }
+
+      const expandBtn = e.target.closest(".expand-countries-btn");
+      if (expandBtn) {
+        const id = expandBtn.dataset.expandId;
+        if (state.expandedCountries.has(id)) {
+          state.expandedCountries.delete(id);
+        } else {
+          state.expandedCountries.add(id);
+        }
+        render();
+      }
+    });
+
+    document.getElementById("json-upload").addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result || "{}"));
+          const list = Array.isArray(parsed) ? parsed : parsed.projects;
+          if (!Array.isArray(list) || list.length === 0) {
+            showToast("Invalid JSON: expected a 'projects' array.");
+            return;
+          }
+          state.projects = list;
+          state.isCustomDataset = true;
+          document.getElementById("dataset-badge").textContent = `Loaded: ${file.name} (${list.length} projects)`;
+          document.getElementById("sample-banner").classList.add("hidden");
+          document.getElementById("btn-reset-sample").classList.remove("hidden");
+          populateDropdowns();
+          render();
+          showToast(`Loaded ${list.length} projects from ${file.name}`);
+        } catch (err) {
+          showToast("Could not parse JSON file. Check formatting.");
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = "";
+    });
+
+    document.getElementById("btn-reset-sample").addEventListener("click", () => {
+      state.projects = [...SAMPLE_PROJECTS];
+      state.isCustomDataset = false;
+      document.getElementById("dataset-badge").textContent = "Sample Data (youth.europa.eu)";
+      document.getElementById("sample-banner").classList.remove("hidden");
+      document.getElementById("btn-reset-sample").classList.add("hidden");
+      populateDropdowns();
+      clearAllFilters();
+      showToast("Restored sample projects");
+    });
+
+    async function tryAutoLoadProjects() {
+      if (!window.location.protocol.startsWith("http")) return;
+      try {
+        const resp = await fetch("./projects.json", { cache: "no-store" });
+        if (!resp.ok) return;
+        const parsed = await resp.json();
+        const list = Array.isArray(parsed) ? parsed : parsed.projects;
+        if (!Array.isArray(list) || list.length === 0) return;
+        state.projects = list;
+        state.isCustomDataset = true;
+        const updatedLabel = parsed.generated_at
+          ? `Updated ${new Date(parsed.generated_at).toLocaleDateString()}`
+          : "Live data";
+        document.getElementById("dataset-badge").textContent = `${list.length} live projects • ${updatedLabel}`;
+        document.getElementById("sample-banner").classList.add("hidden");
+        document.getElementById("btn-reset-sample").classList.remove("hidden");
+        populateDropdowns();
+        render();
+      } catch (_) {}
+    }
+
+    populateDropdowns();
+    render();
+    tryAutoLoadProjects();
+  </script>
+</body>
+</html>
