@@ -21,10 +21,12 @@ jobs:
           python-version: "3.11"
 
       - name: Install dependencies
-        run: pip install requests beautifulsoup4
+        run: |
+          pip install requests beautifulsoup4 playwright
+          playwright install chromium
 
       - name: Scrape youth.europa.eu
-        run: python3 esc_scraper.py --max-pages 150 --output projects.json
+        run: python3 esc_scraper.py --max-clicks 130 --max-new 250 --output projects.json
 
       - name: Save updated projects.json
         run: |
